@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Owl Catch Game</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background: #0a0a1a;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    canvas {
+      background: #16213e;
+      border: 3px solid #fff;
+      border-radius: 15px;
+      display: block;
+    }
+    .controls {
+      position: absolute;
+      bottom: 40px;
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      padding: 0 20px;
+    }
+    .btn {
+      width: 60px;
+      height: 60px;
+      background: linear-gradient(135deg, #444, #222);
+      border: 2px solid #fff;
+      border-radius: 50%;
+      color: white;
+      font-size: 26px;
+      font-weight: bold;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      user-select: none;
+      touch-action: none;
+      box-shadow: 0 3px 6px rgba(0,0,0,0.5);
+    }
+    .btn:active {
+      background: linear-gradient(135deg, #666, #333);
+    }
+    .restart {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      background: #ff5050;
+      color: white;
+      padding: 10px 20px;
+      font-size: 18px;
+      border: none;
+      border-radius: 10px;
+      display: none;
+      box-shadow: 0 3px 6px rgba(0,0,0,0.5);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+  <button class="restart" id="restartBtn">Restart</button>
+  <div class="controls">
+    <div class="btn" id="leftBtn">⬅</div>
+    <div class="btn" id="rightBtn">➡</div>
+  </div>
+  
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    let owl, objects, score, lives, gameOver, moveLeft, moveRight;
+    let superPower, superPowerEnd, baseSpeed, currentSpeed;
+    let furPhase = 0;
+
+    function resetGame() {
+      owl = { 
+        x: canvas.width/2 - 30, 
+        y: canvas.height - 120, 
+        w: 60, 
+        h: 60, 
+        speed: 10
+      };
+      objects = [];
+      score = 0;
+      lives = 3;
+      gameOver = false;
+      moveLeft = false;
+      moveRight = false;
+      superPower = false;
+      superPowerEnd = 0;
+      baseSpeed = 3;         
+      currentSpeed = baseSpeed;
+      document.getElementById("restartBtn").style.display = "none";
+      gameLoop();
+    }
+
+    function drawOwl() {
+      furPhase += superPower ? 0.3 : 0.1; // faster in power mode
+
+      // Animated fur color
+      let r = 139 + Math.sin(furPhase) * 30; 
+      let g = 69 + Math.sin(furPhase + 2) * 20;
+      let b = 19;
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+
+      if (superPower) {
+        ctx.shadowColor = "cyan";
+        ctx.shadowBlur = 40 + Math.sin(furPhase * 2) * 20; 
+      } else {
+        ctx.shadowBlur = 0;
+      }
+
+      // Owl body
+      ctx.beginPath();
+      ctx.arc(owl.x + owl.w/2, owl.y + owl.h/2, 30, 0, Math.PI*2);
+      ctx.fill();
+
+      // Eyes
+      ctx.fillStyle = "white";
+      ctx.beginPath();
+      ctx.arc(owl.x+20, owl.y+20, 12, 0, Math.PI*2);
+      ctx.arc(owl.x+40, owl.y+20, 12, 0, Math.PI*2);
+      ctx.fill();
+
+      ctx.fillStyle = "black";
+      ctx.beginPath();
+      ctx.arc(owl.x+20, owl.y+20, 6, 0, Math.PI*2);
+      ctx.arc(owl.x+40, owl.y+20, 6, 0, Math.PI*2);
+      ctx.fill();
+
+      // Beak
+      ctx.fillStyle = "orange";
+      ctx.beginPath();
+      ctx.moveTo(owl.x+28, owl.y+35);
+      ctx.lineTo(owl.x+32, owl.y+45);
+      ctx.lineTo(owl.x+36, owl.y+35);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.shadowBlur = 0;
+    }
+
+    function drawStar(x, y, spikes, outerRadius, innerRadius, color="yellow") {
+      let rot = Math.PI / 2 * 3;
+      let step = Math.PI / spikes;
+      ctx.beginPath();
+      ctx.moveTo(x, y - outerRadius);
+      for (let i = 0; i < spikes; i++) {
+        let x1 = x + Math.cos(rot) * outerRadius;
+        let y1 = y + Math.sin(rot) * outerRadius;
+        ctx.lineTo(x1, y1);
+        rot += step;
+
+        x1 = x + Math.cos(rot) * innerRadius;
+        y1 = y + Math.sin(rot) * innerRadius;
+        ctx.lineTo(x1, y1);
+        rot += step;
+      }
+      ctx.lineTo(x, y - outerRadius);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+
+    function drawObjects() {
+      objects.forEach(obj => {
+        if (obj.type === "star") {
+          drawStar(obj.x, obj.y, 5, 15, 6, "yellow");
+        } else if (obj.type === "bomb") {
+          ctx.fillStyle = "red";
+          ctx.beginPath();
+          ctx.arc(obj.x, obj.y, 14, 0, Math.PI*2);
+          ctx.fill();
+          ctx.fillStyle = "black";
+          ctx.fillRect(obj.x-2, obj.y-20, 4, 8);
+        } else if (obj.type === "superstar") {
+          drawStar(obj.x, obj.y, 7, 20, 8, "cyan");
+        }
+      });
+    }
+
+    function moveObjects() {
+      objects.forEach(obj => obj.y += obj.speed);
+      objects = objects.filter(obj => obj.y < canvas.height);
+    }
+
+    function checkCollision() {
+      objects.forEach((obj, i) => {
+        if (
+          obj.x > owl.x &&
+          obj.x < owl.x + owl.w &&
+          obj.y > owl.y &&
+          obj.y < owl.y + owl.h
+        ) {
+          if (obj.type === "star") {
+            score++;
+            baseSpeed += 0.2;   
+            if (!superPower) currentSpeed = baseSpeed;
+          } else if (obj.type === "bomb") {
+            if (!superPower) {
+              lives--;
+              if (lives <= 0) gameOver = true;
+            }
+          } else if (obj.type === "superstar") {
+            superPower = true;
+            superPowerEnd = Date.now() + 5000;
+            currentSpeed = 15;  
+          }
+          objects.splice(i, 1);
+        }
+      });
+    }
+
+    function drawHUD() {
+      ctx.fillStyle = "white";
+      ctx.font = "22px Arial";
+      ctx.fillText("Score: " + score, 20, 40);
+      ctx.fillText("Lives: " + lives, 20, 70);
+
+      if (superPower) {
+        ctx.fillStyle = "cyan";
+        ctx.fillText("SUPER POWER!", canvas.width/2 - 80, 40);
+      }
+    }
+
+    function updateOwl() {
+      if (moveLeft && owl.x > 0) owl.x -= owl.speed;
+      if (moveRight && owl.x < canvas.width - owl.w) owl.x += owl.speed;
+    }
+
+    function gameLoop() {
+      if (gameOver) {
+        ctx.fillStyle = "red";
+        ctx.font = "40px Arial";
+        ctx.fillText("Game Over", canvas.width/2 - 100, canvas.height/2);
+        document.getElementById("restartBtn").style.display = "block";
+        return;
+      }
+
+      if (superPower && Date.now() > superPowerEnd) {
+        superPower = false;
+        currentSpeed = baseSpeed; 
+      }
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      updateOwl();
+      drawOwl();
+      drawObjects();
+      moveObjects();
+      checkCollision();
+      drawHUD();
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") moveLeft = true;
+      if (e.key === "ArrowRight") moveRight = true;
+    });
+    document.addEventListener("keyup", (e) => {
+      if (e.key === "ArrowLeft") moveLeft = false;
+      if (e.key === "ArrowRight") moveRight = false;
+    });
+
+    document.getElementById("leftBtn").addEventListener("touchstart", () => moveLeft = true);
+    document.getElementById("leftBtn").addEventListener("touchend", () => moveLeft = false);
+    document.getElementById("rightBtn").addEventListener("touchstart", () => moveRight = true);
+    document.getElementById("rightBtn").addEventListener("touchend", () => moveRight = false);
+
+    document.getElementById("restartBtn").addEventListener("click", resetGame);
+
+    setInterval(() => {
+      if (!gameOver) {
+        let r = Math.random();
+        let type;
+        if (r < 0.7) type = "star";
+        else if (r < 0.95) type = "bomb";
+        else type = "superstar";
+        let speed = currentSpeed + Math.random(); 
+        objects.push({ x: Math.random() * (canvas.width - 30) + 15, y: 0, type, speed });
+      }
+    }, 1000);
+
+    resetGame();
+  </script>
+</body>
+</html>
